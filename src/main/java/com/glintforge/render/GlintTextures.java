@@ -102,10 +102,8 @@ public final class GlintTextures {
 		// A resource reload brings the vanilla texture back, so re-claim the slot if needed.
 		if (layer.tex == null || tm.getTexture(layer.id) != layer.tex) {
 			NativeImage img = new NativeImage(layer.w, layer.h, false);
-			NativeImageBackedTexture tex = new NativeImageBackedTexture(() -> "glintforge/" + layer.id.getPath(), img);
+			NativeImageBackedTexture tex = new RepeatingTexture(() -> "glintforge/" + layer.id.getPath(), img);
 			// Glint scrolls past the texture edges, so it must repeat and stay smooth.
-			tex.setFilter(true, false);
-			tex.setClamp(false);
 			tm.registerTexture(layer.id, tex);
 			layer.tex = tex;
 		}
