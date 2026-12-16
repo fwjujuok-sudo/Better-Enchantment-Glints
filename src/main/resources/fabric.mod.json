@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "glintforge",
+  "version": "${version}",
+  "name": "Glint Forge",
+  "description": "Customize the enchantment glint: solid colors, RGB wheel, per-item colors, animated gradients and a glint painter. Press Z to open the menu.",
+  "authors": [],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.glintforge.GlintForgeClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.1",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
