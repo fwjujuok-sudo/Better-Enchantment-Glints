@@ -3,14 +3,16 @@ package com.glintforge.render;
 import com.glintforge.config.GlintConfig;
 import com.glintforge.config.GlintProfile;
 import com.glintforge.util.Colors;
-import net.minecraft.client.MinecraftClient;
+import java.io.InputStream;
+import java.util.List;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.item.ItemStack;
+import net.minecraft.registry.Registries;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.client.texture.TextureManager;
 import net.minecraft.util.Identifier;
-
-import java.io.InputStream;
-import java.util.List;
+import net.minecraft.client.MinecraftClient;
 
 /**
  * Animated glint. Instead of touching render internals, this replaces the vanilla glint
@@ -23,11 +25,13 @@ import java.util.List;
 public final class GlintTextures {
 	private static final Identifier ITEM_ID = Identifier.ofVanilla("textures/misc/enchanted_glint_item.png");
 	private static final Identifier ENTITY_ID = Identifier.ofVanilla("textures/misc/enchanted_glint_entity.png");
+	private static final Identifier ARMOR_ID = Identifier.ofVanilla("textures/misc/enchanted_glint_armor.png");
 	private static final long START = System.nanoTime();
 
 	private static GlintConfig active = new GlintConfig();
 	private static Layer itemLayer;
 	private static Layer entityLayer;
+	private static Layer armorLayer;
 	private static boolean loadFailed = false;
 
 	private GlintTextures() {}
@@ -61,16 +65,41 @@ public final class GlintTextures {
 		if (loadFailed || mc == null || mc.getTextureManager() == null) return;
 		try {
 			if (itemLayer == null) itemLayer = load(mc, ITEM_ID);
-			if (entityLayer == null) entityLayer = load(mc, ENTITY_ID);
+			if (entityLayer == null && mc.getResourceManager().getResource(ENTITY_ID).isPresent()) entityLayer = load(mc, ENTITY_ID);
+			if (armorLayer == null && mc.getResourceManager().getResource(ARMOR_ID).isPresent()) armorLayer = load(mc, ARMOR_ID);
 		} catch (Exception e) {
 			loadFailed = true;
 			System.err.println("[Glint Forge] Could not load vanilla glint textures: " + e);
 			return;
 		}
 		double t = time();
-		GlintProfile profile = active.global;
-		update(mc, itemLayer, profile, t);
-		update(mc, entityLayer, profile, t);
+		update(mc, itemLayer, heldProfile(mc), t);
+		if (entityLayer != null) update(mc, entityLayer, active.global, t);
+		if (armorLayer != null) update(mc, armorLayer, wornProfile(mc), t);
+	}
+
+	/** In per-item mode every item glint takes the look of the item in your hand. */
+	private static GlintProfile heldProfile(MinecraftClient mc) {
+		if (mc.player == null) return active.global;
+		return firstProfile(mc.player.getMainHandStack(), mc.player.getOffHandStack());
+	}
+
+	/** Same for armor: the first worn piece with its own look wins. */
+	private static GlintProfile wornProfile(MinecraftClient mc) {
+		if (mc.player == null) return active.global;
+		return firstProfile(mc.player.getEquippedStack(EquipmentSlot.CHEST), mc.player.getEquippedStack(EquipmentSlot.LEGS),
+				mc.player.getEquippedStack(EquipmentSlot.HEAD), mc.player.getEquippedStack(EquipmentSlot.FEET));
+	}
+
+	private static GlintProfile firstProfile(ItemStack... stacks) {
+		if (active.perItem) {
+			for (ItemStack stack : stacks) {
+				if (!stack.hasGlint()) continue;
+				GlintProfile p = active.items.get(Registries.ITEM.getId(stack.getItem()).toString());
+				if (p != null) return p;
+			}
+		}
+		return active.global;
 	}
 
 	private static Layer load(MinecraftClient mc, Identifier id) throws Exception {
