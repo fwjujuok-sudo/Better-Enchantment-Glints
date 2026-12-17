@@ -6,21 +6,21 @@ import com.glintforge.config.GlintProfile;
 import com.glintforge.config.GlintProfile.Mode;
 import com.glintforge.render.GlintTextures;
 import com.glintforge.util.Colors;
-import net.minecraft.client.gui.Click;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.input.KeyInput;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
-import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.input.KeyInput;
+import net.minecraft.client.gui.Click;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.text.Text;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.registry.Registries;
+import net.minecraft.component.DataComponentTypes;
 
 /**
  * The Z menu. Layout is built for a 427x240 scaled window (GUI scale 2 on a 854x480 window)
@@ -43,17 +43,51 @@ public class GlintMenuScreen extends Screen {
 		0x30F0FF, 0x3060FF, 0xA040FF, 0xFF60D0, 0xFFC83C
 	};
 
-	private static final List<Item> ITEM_LIST = List.of(
-		Items.DIAMOND_SWORD, Items.NETHERITE_SWORD, Items.BOW, Items.CROSSBOW, Items.TRIDENT,
-		Items.MACE, Items.DIAMOND_PICKAXE, Items.NETHERITE_AXE, Items.DIAMOND_SHOVEL, Items.NETHERITE_HOE,
-		Items.DIAMOND_HELMET, Items.NETHERITE_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.NETHERITE_BOOTS, Items.ELYTRA,
-		Items.SHIELD, Items.FISHING_ROD, Items.ENCHANTED_GOLDEN_APPLE, Items.ENCHANTED_BOOK, Items.NETHER_STAR
-	);
+	private static final String[] TOOL_TIERS = {"wooden", "stone", "copper", "iron", "golden", "diamond", "netherite"};
+	private static final String[] ARMOR_TIERS = {"leather", "copper", "chainmail", "iron", "golden", "diamond", "netherite"};
+	private static final int POP_COLS = 4;
+
+	/** One list per grid tile. Tiles with more than one entry open a dropdown. */
+	private static final List<List<Item>> GROUPS = buildGroups();
+
+	/** The variant picked in each tile. Static so it is remembered between openings. */
+	private static final int[] PICKED = new int[GROUPS.size()];
+	static {
+		for (int i = 0; i < GROUPS.size(); i++) {
+			// default to diamond where the tile has tiers
+			PICKED[i] = GROUPS.get(i).size() > 1 ? GROUPS.get(i).size() - 2 : 0;
+		}
+	}
+
+	private static List<List<Item>> buildGroups() {
+		List<List<Item>> groups = new ArrayList<>();
+		for (String kind : new String[] {"sword", "pickaxe", "axe", "shovel", "hoe", "spear"}) addGroup(groups, TOOL_TIERS, "_" + kind);
+		List<Item> helmets = addGroup(groups, ARMOR_TIERS, "_helmet");
+		Item turtle = Registries.ITEM.get(Identifier.ofVanilla("turtle_helmet"));
+		helmets.add(0, turtle); // first, so diamond stays second from the end
+		for (String kind : new String[] {"chestplate", "leggings", "boots"}) addGroup(groups, ARMOR_TIERS, "_" + kind);
+		for (String id : new String[] {"bow", "crossbow", "trident", "mace", "shield", "elytra", "shears",
+				"flint_and_steel", "fishing_rod", "enchanted_book"}) {
+			addGroup(groups, new String[] {id}, "");
+		}
+		return groups;
+	}
+
+	private static List<Item> addGroup(List<List<Item>> groups, String[] names, String suffix) {
+		List<Item> list = new ArrayList<>();
+		for (String name : names) {
+			Identifier id = Identifier.ofVanilla(name + suffix);
+			if (Registries.ITEM.containsId(id)) list.add(Registries.ITEM.get(id));
+		}
+		if (!list.isEmpty()) groups.add(list);
+		return list;
+	}
 
 	private enum Drag { NONE, WHEEL, VALUE, SPEED, PAINT }
 
 	private final GlintConfig working;
 	private final List<ItemStack> stacks = new ArrayList<>();
+	private int open = -1; // tile whose dropdown is showing
 
 	private int sel = 0;
 	private int stopIdx = 0;
@@ -66,19 +100,34 @@ public class GlintMenuScreen extends Screen {
 	public GlintMenuScreen() {
 		super(Text.literal("Glint Forge"));
 		this.working = GlintForgeClient.CONFIG.copy();
-		for (Item item : ITEM_LIST) {
-			ItemStack s = new ItemStack(item);
-			s.set(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, true);
-			stacks.add(s);
-		}
+		for (int i = 0; i < GROUPS.size(); i++) stacks.add(glinting(picked(i)));
 		GlintTextures.setActive(working); // live preview while the menu is open
 		syncPicker();
 	}
 
 	// ------------------------------------------------------------ state helpers
 
+	private static Item picked(int i) {
+		return GROUPS.get(i).get(PICKED[i]);
+	}
+
+	private static ItemStack glinting(Item item) {
+		ItemStack stack = new ItemStack(item);
+		stack.set(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, true);
+		return stack;
+	}
+
 	private String key(int i) {
-		return Registries.ITEM.getId(ITEM_LIST.get(i)).toString();
+		return Registries.ITEM.getId(picked(i)).toString();
+	}
+
+	private int popX() {
+		return LX + COLS * CELL + 2;
+	}
+
+	private int popY() {
+		int rows = (GROUPS.get(open).size() + POP_COLS - 1) / POP_COLS;
+		return Math.min(GRID_Y + (open / COLS) * CELL, height - rows * CELL - 4);
 	}
 
 	private GlintProfile target() {
@@ -163,6 +212,16 @@ public class GlintMenuScreen extends Screen {
 				})
 			.dimensions(LX, GRID_Y + 4 * CELL + 6, COLS * CELL, 16).build());
 
+		if (working.perItem && GROUPS.get(sel).size() > 1) {
+			addDrawableChild(ButtonWidget.builder(Text.literal("Copy to variants"), b -> {
+				GlintProfile source = target();
+				for (Item item : GROUPS.get(sel)) {
+					working.items.put(Registries.ITEM.getId(item).toString(), source.copy());
+				}
+				clearAndInit();
+			}).dimensions(LX, GRID_Y + 4 * CELL + 38, COLS * CELL, 16).build());
+		}
+
 		// Type tabs
 		Mode[] modes = {Mode.SOLID, Mode.GRADIENT, Mode.RAINBOW, Mode.PAINTED};
 		String[] names = {"Solid", "Gradient", "Rainbow", "Paint"};
@@ -245,6 +304,11 @@ public class GlintMenuScreen extends Screen {
 			ctx.drawText(textRenderer, "Saved!", 190, 9, 0xFF66FF66, true);
 		}
 
+		drawContents(ctx, mx, my, t);
+		if (open >= 0) drawDropdown(ctx, mx, my);
+	}
+
+	private void drawContents(DrawContext ctx, int mx, int my, double t) {
 		drawGrid(ctx, mx, my, t);
 
 		GlintProfile p = target();
@@ -286,7 +350,26 @@ public class GlintMenuScreen extends Screen {
 			ctx.fill(x, y, x + th, y + CELL - 2, glow);
 			ctx.fill(x + CELL - 2 - th, y, x + CELL - 2, y + CELL - 2, glow);
 			ctx.drawItem(stacks.get(i), x + 3, y + 3);
+			if (GROUPS.get(i).size() > 1) ctx.fill(x + CELL - 7, y + CELL - 6, x + CELL - 4, y + CELL - 4, 0xFFFFFFFF);
 		}
+	}
+
+	private void drawDropdown(DrawContext ctx, int mx, int my) {
+		ctx.createNewRootLayer(); // draw above buttons and item icons
+		List<Item> items = GROUPS.get(open);
+		int rows = (items.size() + POP_COLS - 1) / POP_COLS;
+		int px = popX(), py = popY();
+		ctx.fill(px - 2, py - 2, px + POP_COLS * CELL, py + rows * CELL, 0xF0101010);
+		String hovered = null;
+		for (int i = 0; i < items.size(); i++) {
+			int x = px + (i % POP_COLS) * CELL, y = py + (i / POP_COLS) * CELL;
+			boolean over = mx >= x && mx < x + CELL - 2 && my >= y && my < y + CELL - 2;
+			ctx.fill(x, y, x + CELL - 2, y + CELL - 2, over || i == PICKED[open] ? 0xFF606060 : 0xFF2A2A2A);
+			ItemStack stack = glinting(items.get(i));
+			ctx.drawItem(stack, x + 3, y + 3);
+			if (over) hovered = stack.getName().getString();
+		}
+		if (hovered != null) ctx.drawText(textRenderer, hovered, px, py + rows * CELL + 4, 0xFFFFFFFF, true);
 	}
 
 	private void drawWheel(DrawContext ctx) {
@@ -370,8 +453,24 @@ public class GlintMenuScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(Click click, boolean doubled) {
-		if (super.mouseClicked(click, doubled)) return true;
 		double mx = click.x(), my = click.y();
+		if (open >= 0) { // the dropdown takes all clicks while it is showing
+			List<Item> items = GROUPS.get(open);
+			for (int i = 0; i < items.size(); i++) {
+				int x = popX() + (i % POP_COLS) * CELL, y = popY() + (i / POP_COLS) * CELL;
+				if (mx >= x && mx < x + CELL - 2 && my >= y && my < y + CELL - 2) {
+					PICKED[open] = i;
+					stacks.set(open, glinting(picked(open)));
+					break;
+				}
+			}
+			open = -1;
+			stopIdx = 0;
+			syncPicker();
+			clearAndInit();
+			return true;
+		}
+		if (super.mouseClicked(click, doubled)) return true;
 		int button = click.button();
 		GlintProfile p = target();
 
@@ -380,6 +479,7 @@ public class GlintMenuScreen extends Screen {
 			int x = LX + (i % COLS) * CELL, y = GRID_Y + (i / COLS) * CELL;
 			if (mx >= x && mx < x + CELL - 2 && my >= y && my < y + CELL - 2) {
 				sel = i;
+				open = GROUPS.get(i).size() > 1 ? i : -1;
 				syncPicker();
 				clearAndInit();
 				return true;
